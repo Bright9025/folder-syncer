@@ -5,7 +5,7 @@
 # ============================================================
 #  打包上传到 GitHub Releases 用的 zip
 #
-#  产物（都在 dist\v<版本>\ 下）：
+#  产物（都在 release\v<版本>\ 下）：
 #    folder-syncer-v<版本>.zip            完整包：上传端 + 保存端
 #    folder-syncer-upload-v<版本>.zip     只有上传端
 #    folder-syncer-archive-v<版本>.zip    只有保存端
@@ -14,14 +14,14 @@
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
-$dist = Join-Path $root ('dist\v' + $Version)
+$out = Join-Path $root ('release\v' + $Version)
 
-if (-not (Test-Path (Join-Path $root 'release\upload\FolderSyncer.exe'))) {
-    Write-Host "release 里还没有 FolderSyncer.exe，先跑 code\build.bat" -ForegroundColor Yellow
+if (-not (Test-Path (Join-Path $root 'dist\upload\FolderSyncer.exe'))) {
+    Write-Host "dist 里还没有 FolderSyncer.exe，先跑 code\build.bat" -ForegroundColor Yellow
     exit 1
 }
 
-if (-not (Test-Path $dist)) { New-Item -ItemType Directory -Force $dist | Out-Null }
+if (-not (Test-Path $out)) { New-Item -ItemType Directory -Force $out | Out-Null }
 
 function Remove-PathWithRetry {
     param([string]$Path)
@@ -56,10 +56,10 @@ function New-Package {
         [string]$ZipName,
         [string[]]$Parts
     )
-    $stage = Join-Path $dist ("_stage-" + $ZipName)
+    $stage = Join-Path $out ("_stage-" + $ZipName)
     Remove-PathWithRetry $stage | Out-Null
     foreach ($part in $Parts) {
-        $src = Join-Path $root ("release\" + $part)
+        $src = Join-Path $root ("dist\" + $part)
         $dst = Join-Path $stage ("folder-syncer\" + $part)
         New-Item -ItemType Directory -Force $dst | Out-Null
         Get-ChildItem $src -File | Where-Object {
@@ -71,7 +71,7 @@ function New-Package {
             }
         }
     }
-    $zip = Join-Path $dist $ZipName
+    $zip = Join-Path $out $ZipName
     $ok = $false
     for ($i = 1; $i -le 5 -and -not $ok; $i++) {
         try {
@@ -96,5 +96,5 @@ New-Package -ZipName ("folder-syncer-upload-v" + $Version + ".zip") -Parts @('up
 New-Package -ZipName ("folder-syncer-archive-v" + $Version + ".zip") -Parts @('archive')
 
 Write-Host ""
-Write-Host ("三个包都在 " + $dist + "，可直接作为 GitHub Releases 的附件。")
+Write-Host ("三个包都在 " + $out + "，可直接作为 GitHub Releases 的附件。")
 Write-Host "单独发上传端就传 upload 包，单独发保存端就传 archive 包，新人拿到完整包更省事。"

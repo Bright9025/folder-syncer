@@ -66,7 +66,7 @@ folder-syncer/
 │   │   ├── Logger.cs           # Logs and reports
 │   │   └── Util.cs             # Paths, globs, encodings
 │   ├── devtools/               # Self-test: mock FTP server, cleanup tool, test scripts
-│   ├── build.bat               # One-click build into release\upload and release\archive
+│   ├── build.bat               # One-click build into dist\upload and dist\archive
 │   └── pack-release.ps1        # Build the three release zips (all / uploader / archiver)
 ├── release/
 │   ├── upload/                 # Uploader package: exe + config.ini + .bat files
@@ -91,7 +91,7 @@ folder-syncer/
 
 ### Uploader (target PC)
 
-1. Copy `release\upload\` to the target machine (put it on drive D if the system drive gets wiped). The exe ships with the repo; a ready-made zip is also attached to [Releases](https://github.com/Bright9025/folder-syncer/releases).
+1. Copy `dist\upload\` to the target machine (put it on drive D if the system drive gets wiped). The exe ships with the repo; a ready-made zip is also attached to [Releases](https://github.com/Bright9025/folder-syncer/releases).
 2. Open `config.ini` and fill in server, credentials and folders (English comments live in `config.en.ini` — **rename it to `config.ini` first, dropping the `.en`**):
 
 ```ini
@@ -112,7 +112,7 @@ mode = upload
 
 ### Archiver (always-on PC)
 
-1. Copy `release\archive\` to the always-on machine.
+1. Copy `dist\archive\` to the always-on machine.
 2. Open `archive.ini`, keep `[server]` identical to the uploader and set the archive folder (the English version is `archive.en.ini` — **rename it to `archive.ini` first**):
 
 ```ini
@@ -263,10 +263,10 @@ The first run after enabling `verify_hash` reads every file once.
 ## 🧪 Development and self-tests
 
 ```bat
-code\build.bat                     :: build into release\upload and release\archive
+code\build.bat                     :: build into dist\upload and dist\archive
 code\devtools\run-tests.ps1        :: uploader tests (MLSD/MFMT/fallback/unencrypted skip)
 code\devtools\run-tests-3tier.ps1  :: three-tier tests (upload -> archive -> no re-upload)
-powershell -File code\pack-release.ps1 -Version 1.1.0   :: three release zips -> dist\v1.1.0\
+powershell -File code\pack-release.ps1 -Version 1.1.0   :: three release zips -> release\v1.1.0\
 ```
 
 `code\devtools\MockFtpServer.cs` is a minimal FTP server (MLSD, MFMT, optional TLS). The test scripts build and launch it locally, so nothing touches a real server.

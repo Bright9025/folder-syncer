@@ -1,13 +1,13 @@
 @echo off
 rem ============================================================
 rem  Build FolderSyncer.exe from code\src and copy it into both
-rem  release folders (upload + archive). No IDE needed.
+rem  dist folders (upload + archive). No IDE needed.
 rem ============================================================
 setlocal
 set "HERE=%~dp0"
 set "SRC=%HERE%src"
-set "OUT_UPLOAD=%HERE%..\release\upload"
-set "OUT_ARCHIVE=%HERE%..\release\archive"
+set "OUT_UPLOAD=%HERE%..\dist\upload"
+set "OUT_ARCHIVE=%HERE%..\dist\archive"
 
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"

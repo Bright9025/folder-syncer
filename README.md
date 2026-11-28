@@ -66,11 +66,16 @@ folder-syncer/
 │   │   ├── Logger.cs           # 日志与报告
 │   │   └── Util.cs             # 路径、glob、编码等工具
 │   ├── devtools/               # 开发自测：模拟 FTP 服务器、清理工具、测试脚本
-│   ├── build.bat               # 一键编译到 release\upload 和 release\archive
-│   └── pack-release.ps1        # 打包三个 Releases zip（完整 / 上传端 / 保存端）
-├── release/
+│   ├── build.bat               # 一键编译到 dist\upload 和 dist\archive
+│   └── pack-release.ps1        # 用 dist 里的程序打三个 Releases zip
+├── dist/                       # 构建产物：拷走就能跑的两个角色
 │   ├── upload/                 # 上传端（目标 PC）：exe + config.ini + bat
 │   └── archive/                # 保存端（常开机）：exe + archive.ini + bat
+├── release/                    # 发布包（GitHub Releases 的附件，按版本分目录）
+│   └── v1.1.0/
+│       ├── folder-syncer-v1.1.0.zip
+│       ├── folder-syncer-upload-v1.1.0.zip
+│       └── folder-syncer-archive-v1.1.0.zip
 ├── README.md
 ├── README.en.md
 ├── CONTRIBUTING.md
@@ -91,7 +96,7 @@ folder-syncer/
 
 ### 上传端（目标 PC）
 
-1. 把 `release\upload\` 整个目录拷到目标机（建议放 D 盘，C 盘重置也不影响）。exe 已随仓库提供，也可以从 [Releases](https://github.com/Bright9025/folder-syncer/releases) 下载打好的 zip。
+1. 把 `dist\upload\` 整个目录拷到目标机（建议放 D 盘，C 盘重置也不影响）。exe 已随仓库提供，也可以从 [Releases](https://github.com/Bright9025/folder-syncer/releases) 下载打好的 zip。
 2. 打开 `config.ini`，填写服务器地址、账号密码和要同步的目录（想要英文注释版就用 `config.en.ini`，**记得先把文件名改成 `config.ini`，把 `.en` 去掉**）：
 
 ```ini
@@ -112,7 +117,7 @@ mode = upload
 
 ### 保存端（常开机）
 
-1. 把 `release\archive\` 拷到那台常开的电脑。
+1. 把 `dist\archive\` 拷到那台常开的电脑。
 2. 打开 `archive.ini`，`[server]` 与上传端保持一致，改好存档目录（英文注释版是 `archive.en.ini`，同样**先把文件名改成 `archive.ini`**）：
 
 ```ini
@@ -263,10 +268,10 @@ a.txt	14	639312164783098361
 ## 🧪 开发与自测
 
 ```bat
-code\build.bat                     :: 编译到 release\upload 和 release\archive
+code\build.bat                     :: 编译到 dist\upload 和 dist\archive
 code\devtools\run-tests.ps1        :: 上传端自测（MLSD/MFMT/回退/未加密跳过）
 code\devtools\run-tests-3tier.ps1  :: 三端自测（上传 -> 归档 -> 不重传）
-powershell -File code\pack-release.ps1 -Version 1.1.0   :: 打 3 个 Releases 包 -> dist\v1.1.0\
+powershell -File code\pack-release.ps1 -Version 1.1.0   :: 打 3 个 Releases 包 -> release\v1.1.0\
 ```
 
 `code\devtools\MockFtpServer.cs` 是一个最小 FTP 服务器（支持 MLSD/MFMT/可选 TLS），测试脚本会自动编译并启动它，全部在本机完成，不会碰真实服务器。

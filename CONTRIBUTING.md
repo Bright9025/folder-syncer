@@ -9,7 +9,7 @@
 1. 先阅读 [README.md](./README.md) 和 [English README](./README.en.md)，确认当前功能与已知边界。
 2. 搜索现有 [Issues](https://github.com/Bright9025/folder-syncer/issues)，避免重复报告。
 3. 较大的功能改动请先开 Issue 讨论方向，不要直接提交一个难以评审的大 PR。
-4. **不要提交任何真实配置、账号或数据**：`release/**/config.ini`、`release/**/archive.ini` 是随程序提供的空模板，只能保留占位符；真实的服务器地址、账号、密码、证书指纹请放在仓库外。`logs/`、`state/`、`dist/` 已在 `.gitignore` 中排除。
+4. **不要提交任何真实配置、账号或数据**：`dist/**/config.ini`、`dist/**/archive.ini` 是随程序提供的空模板，只能保留占位符；真实的服务器地址、账号、密码、证书指纹请放在仓库外。`logs/`、`state/`、`release/` 已在 `.gitignore` 中排除。
 
 ## 开发环境
 
@@ -23,7 +23,7 @@ cd folder-syncer
 code\build.bat
 ```
 
-编译产物会同时写入 `release\upload\FolderSyncer.exe` 和 `release\archive\FolderSyncer.exe`。
+编译产物会同时写入 `dist\upload\FolderSyncer.exe` 和 `dist\archive\FolderSyncer.exe`。
 
 ## 修改后如何验证
 
@@ -76,7 +76,7 @@ chore: 更新构建脚本
 ```
 
 - 描述用中文、动词开头、不超过 40 字；正文说明原因与影响。
-- 不要提交 `release/**/*.exe`、日志、`state/`、真实配置或临时文件。
+- 不要提交自测用的临时 exe、日志、`state/`、真实配置或临时文件；`dist/` 里的 exe 由 `code\build.bat` 生成，仓库里只保留当前版本。
 - 提交前先同步 `main`，解决冲突后再发起 PR。
 
 ## Pull Request 检查清单
