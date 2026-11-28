@@ -168,6 +168,13 @@ The agent only speaks **explicit FTPS** (`AUTH TLS` → `PBSZ` / `PROT P`, still
 > `logs\test-report.txt` (written by `test-connection.bat`) shows the server banner, `FEAT` and whether TLS is active — check it first when something fails.
 ## ⚙️ Configuration
 
+### Syntax notes
+
+- `key = value`, one per line; keys are case-insensitive.
+- Comments: a line starting with `#` or `;`; to comment after a value, put a **space** before the marker (`port = 21 ; the port`).
+- Semicolon-separated values (`exclude`) are written `a; b; c`: no space before the semicolons, otherwise the rest of the line becomes a comment.
+- Quote values containing spaces, `;` or `#`: `password = "abc;def"`.
+
 ### `[server]`
 
 | Key | Meaning |
