@@ -13,7 +13,7 @@ A silent, popup-free Windows directory sync tool: push folders to your own serve
 
 > No installer · No third-party dependencies · No windows · No tray icon · No dialogs
 
-> Current version: **v1.1.0** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
+> Current version: **v1.1.1** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
 
 </div>
 
