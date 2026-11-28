@@ -231,6 +231,10 @@ remote = /你的目录
 | `max_file_mb` | 单文件大小上限（MB），`0` = 不限制；超过的自动跳过 |
 | `verify_hash` | 是否做内容哈希校验，默认 `true` |
 
+> **哪些键对哪个角色有效**：`mode` / `strict_mirror` / `delete_to_trash` / `trash_dir` / `trash_keep_days` / `exclude` / `include` 只在上传端有意义；
+> 保存端的 `[job]` 只认 `enabled` / `local` / `remote` / `max_file_mb` / `verify_hash`（它只做「拉取 → 校验 → 删除」）。
+> 另外 `mode = upload` 时回收站那几项处于待命状态，不会触发；改成 `mirror` 后才按它们工作。
+
 ## 📜 已归档清单
 
 保存端在服务器上维护 `_foldersyncer\<远端目录名>.tsv`：

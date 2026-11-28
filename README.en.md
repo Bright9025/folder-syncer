@@ -226,6 +226,10 @@ The agent only speaks **explicit FTPS** (`AUTH TLS` → `PBSZ` / `PROT P`, still
 | `max_file_mb` | Per-file size limit in MB (`0` = unlimited); larger files are skipped |
 | `verify_hash` | SHA256 verification, default `true` |
 
+> **Which keys apply to which role**: `mode` / `strict_mirror` / `delete_to_trash` / `trash_dir` / `trash_keep_days` / `exclude` / `include` are uploader-only;
+> the archiver `[job]` only understands `enabled` / `local` / `remote` / `max_file_mb` / `verify_hash` (it just pulls, verifies, deletes).
+> With `mode = upload` the trash settings stay dormant; switch to `mirror` to use them.
+
 ## 📜 Archived manifest
 
 The archiver maintains `_foldersyncer\<remote-folder>.tsv` on the server:
