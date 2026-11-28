@@ -647,7 +647,9 @@ namespace FolderSyncer
                 sb.AppendLine("连接成功：" + cfg.Server.Host + ":" + cfg.Server.Port);
                 sb.AppendLine("服务器：" + (ftp.ServerBanner.Length > 0 ? ftp.ServerBanner : "(无 banner)"));
                 ftp.Login();
-                sb.AppendLine("加密：" + (ftp.IsSecure ? "FTPS（TLS 已启用）" : "明文 FTP"));
+                sb.AppendLine("加密：" + (ftp.IsSecure
+            ? (cfg.Server.TlsImplicit ? "FTPS 隐式（端口 " + cfg.Server.Port + "，连接即 TLS）" : "FTPS 显式（AUTH TLS 升级）")
+            : "明文 FTP"));
                 if (ftp.LastTlsFingerprint.Length > 0)
                     sb.AppendLine("证书 SHA256 指纹：" + ftp.LastTlsFingerprint);
                 sb.AppendLine("FEAT：" + ftp.FeatText());

@@ -181,7 +181,7 @@ The agent only speaks **explicit FTPS** (`AUTH TLS` → `PBSZ` / `PROT P`, still
 | --- | --- |
 | `host` / `port` | Server address and port (default 21) |
 | `user` / `password` | FTP credentials |
-| `tls` | `auto` (encrypt when possible) / `require` / `off` |
+| `tls` | `auto` (encrypt when possible) / `require` / `off` / `implicit` (implicit FTPS: TLS right after connect, set `port = 990`) |
 | `tls_verify` | Validate the server certificate; set `false` for self-signed |
 | `tls_fingerprint` | Certificate SHA256 (64 hex chars, no colons); when set, the cert is pinned |
 | `remote_root` | FTP account root, usually `/` |

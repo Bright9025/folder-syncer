@@ -136,7 +136,7 @@ remote = /你的目录
 
 ## 🔐 FTPS 加密
 
-程序只走**显式 FTPS**（`AUTH TLS` → `PBSZ` / `PROT P`，仍然用 21 端口），不依赖隐式 FTPS 的 990 端口。
+默认走**显式 FTPS**（`AUTH TLS` → `PBSZ` / `PROT P`，21 端口）；网络环境会拦 21 端口上的 TLS 握手时，把 `tls` 改成 `implicit`、`port` 改成 `990` 即可走**隐式 FTPS**（连上就 TLS，没有明文 `AUTH TLS`）。
 
 **默认策略：没加密就不同步。** `allow_plaintext = false` 时，如果服务器没开 TLS，程序只写一条 WARN 日志（`logs\last-run.txt` 里写「未执行：服务器未启用加密」），不登录、不发送账号密码、不做任何同步，退出码 0——密码不会在公网上裸奔。
 
@@ -186,7 +186,7 @@ remote = /你的目录
 | --- | --- |
 | `host` / `port` | 服务器地址与端口，默认 21 |
 | `user` / `password` | FTP 账号 |
-| `tls` | `auto`（能加密就加密）/ `require`（必须）/ `off` |
+| `tls` | `auto`（能加密就加密，显式 AUTH TLS）/ `require`（必须）/ `off` / `implicit`（隐式 FTPS，连上就 TLS，配 `port = 990`） |
 | `tls_verify` | 校验服务器证书；自签证书先设 `false` |
 | `tls_fingerprint` | 证书 SHA256 指纹（64 位十六进制，不带冒号），填了就按指纹锁定 |
 | `remote_root` | FTP 账号根目录，一般 `/` |

@@ -38,6 +38,16 @@ namespace FolderSyncer
         public bool AllowPlaintext = false;
 
         public bool TlsWanted { get { return !"off".Equals(Tls, StringComparison.OrdinalIgnoreCase); } }
+        /// <summary>隐式 FTPS：连上就立刻 TLS（服务器 990 端口），没有明文 AUTH TLS 这一步</summary>
+        public bool TlsImplicit
+        {
+            get
+            {
+                return "implicit".Equals(Tls, StringComparison.OrdinalIgnoreCase) ||
+                       "implicit990".Equals(Tls, StringComparison.OrdinalIgnoreCase) ||
+                       "990".Equals(Tls, StringComparison.OrdinalIgnoreCase);
+            }
+        }
         public bool TlsRequired { get { return "require".Equals(Tls, StringComparison.OrdinalIgnoreCase); } }
     }
 
@@ -287,8 +297,17 @@ namespace FolderSyncer
         private void Normalize()
         {
             if (Server.TimeoutSec <= 0) Server.TimeoutSec = 30;
-            if (Server.Port <= 0) Server.Port = 21;
+            if (Server.Port <= 0) Server.Port = Server.TlsImplicit ? 990 : 21;
             if (string.IsNullOrEmpty(Server.Tls)) Server.Tls = "auto";
+            if (!"auto".Equals(Server.Tls, StringComparison.OrdinalIgnoreCase) &&
+                !"require".Equals(Server.Tls, StringComparison.OrdinalIgnoreCase) &&
+                !"off".Equals(Server.Tls, StringComparison.OrdinalIgnoreCase) &&
+                !Server.TlsImplicit)
+            {
+                Warnings.Add("tls 只能是 auto / require / off / implicit，已按 auto 处理");
+                Server.Tls = "auto";
+            }
+            if (Server.TlsImplicit && Server.Port == 21) Server.Port = 990;
             if (General.LogKeepDays <= 0) General.LogKeepDays = 30;
             if (General.MaxRetries < 0) General.MaxRetries = 0;
             if (Schedule.Mode != "archive") Schedule.Mode = "sync";

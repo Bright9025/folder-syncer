@@ -122,6 +122,12 @@ namespace FolderSyncer
                 c.SendTimeout = _cfg.TimeoutSec * 1000;
                 _ctrl = c;
                 _ctrlStream = c.GetStream();
+                if (_cfg.TlsImplicit)
+                {
+                    // 隐式 FTPS（服务器 990）：连上就握手，没有明文欢迎语和 AUTH TLS
+                    UpgradeControlTls();
+                    Log.Info("控制通道已启用 TLS（隐式 FTPS）");
+                }
                 FtpReply hello = ReadReply();
                 if (hello.Code != 220) throw new FtpException(hello.Code, hello.Text);
                 ServerBanner = hello.Text;
@@ -138,7 +144,7 @@ namespace FolderSyncer
         public void Login()
         {
             FtpReply authReply = null;
-            if (_cfg.TlsWanted)
+            if (_cfg.TlsWanted && !_cfg.TlsImplicit)
             {
                 authReply = SendCommand("AUTH TLS");
                 if (authReply.Code == 234)
@@ -171,7 +177,8 @@ namespace FolderSyncer
                 if (r.Code != 230) throw new FtpException(r.Code, "登录失败：" + r.Text);
             }
             else if (r.Code != 230) throw new FtpException(r.Code, "USER 失败：" + r.Text);
-            Log.Info("已登录 FTP：" + _cfg.User + "@" + _cfg.Host + ":" + _cfg.Port + (IsSecure ? "（FTPS）" : "（明文）"));
+            Log.Info("已登录 FTP：" + _cfg.User + "@" + _cfg.Host + ":" + _cfg.Port +
+                     (IsSecure ? (_cfg.TlsImplicit ? "（FTPS 隐式）" : "（FTPS）") : "（明文）"));
 
             Expect("TYPE I", 200);
             if (_cfg.Utf8)

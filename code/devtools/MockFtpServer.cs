@@ -21,6 +21,7 @@ namespace MockFtp
         private static string _root;
         private static int _port = 2121;
         private static bool _tlsEnabled;
+        private static bool _implicit;
         private static bool _mlsdEnabled = true;
         private static X509Certificate2 _cert;
         private static readonly List<string> Users = new List<string>();
@@ -32,6 +33,7 @@ namespace MockFtp
                 if (a.StartsWith("--root=")) _root = a.Substring(7);
                 else if (a.StartsWith("--port=")) _port = int.Parse(a.Substring(7), CultureInfo.InvariantCulture);
                 else if (a == "--tls") _tlsEnabled = true;
+                else if (a == "--implicit") { _implicit = true; _tlsEnabled = true; }
                 else if (a == "--no-mlsd") _mlsdEnabled = false;
             }
             if (string.IsNullOrEmpty(_root)) _root = Path.Combine(Path.GetTempPath(), "mockftp-root");
@@ -64,8 +66,16 @@ namespace MockFtp
             req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(oids, false));
             X509Certificate2 tmp = req.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddYears(2));
             byte[] pfx = tmp.Export(X509ContentType.Pfx, "mockftp");
-            return new X509Certificate2(pfx, "mockftp",
-                X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet);
+            try
+            {
+                return new X509Certificate2(pfx, "mockftp",
+                    X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet);
+            }
+            catch (CryptographicException)
+            {
+                // 某些环境不允许写用户密钥容器，退回临时密钥（不落盘）
+                return new X509Certificate2(pfx, "mockftp", X509KeyStorageFlags.EphemeralKeySet);
+            }
         }
 
         private static string Hex(byte[] b)
@@ -106,6 +116,13 @@ namespace MockFtp
             Session s = new Session();
             s.Control = client;
             s.CtrlStream = client.GetStream();
+            if (_implicit)
+            {
+                SslStream isl = new SslStream(s.CtrlStream, false);
+                isl.AuthenticateAsServer(_cert, false, System.Security.Authentication.SslProtocols.Tls12, false);
+                s.CtrlStream = isl;
+                s.TlsActive = true;
+            }
             StartReaders(s);
             try
             {

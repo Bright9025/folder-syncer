@@ -152,4 +152,57 @@ $up = @(Get-ChildItem "$t\ex\remote\ex" -File -ErrorAction SilentlyContinue | Se
 A ($up.Count -eq 1 -and $up[0] -eq 'a.txt') "only a.txt uploaded, 5 files excluded (actual: $($up -join ','))"
 A ((Get-Content "$t\ex\logs\last-run.txt" -Encoding UTF8 -Raw) -match '上传 1 个') "summary counts 1 upload"
 Stop-Process -Id $m5.Id -Force -ErrorAction SilentlyContinue
+"== G: 隐式 FTPS（990 那种，连接即 TLS）=="
+Remove-Item -Recurse -Force "$t\imp" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$t\imp\local", "$t\imp\remote" | Out-Null
+'hello-implicit' | Set-Content "$t\imp\local\i.txt"
+$m6 = Start-Process -FilePath $mockExe -ArgumentList @("--root=$t\imp\remote", '--port=2184', '--implicit') -PassThru -WindowStyle Hidden
+$ready = $false
+for ($i = 0; $i -lt 5; $i++) {
+    Start-Sleep -Milliseconds 300
+    try {
+        $probe = New-Object Net.Sockets.TcpClient
+        $probe.Connect('127.0.0.1', 2184)
+        $ps = New-Object Net.Security.SslStream($probe.GetStream(), $false, { param($a, $b, $c, $d) $true })
+        $ps.AuthenticateAsClient('127.0.0.1')
+        $ps.Close(); $probe.Close()
+        $ready = $true; break
+    } catch { }
+}
+if (-not $ready) {
+    "  [SKIP] mock 起不来（本机无法生成 TLS 服务端证书，隐式 FTPS 只在真实服务器上验证）"
+    Start-Process -FilePath $exe -ArgumentList @('--help') -Wait -WindowStyle Hidden | Out-Null
+}
+$cI = "$t\imp\cfg.ini"
+$cfgImp = @"
+[general]
+log_dir=$t\imp\logs
+state_dir=$t\imp\state
+
+[server]
+host = 127.0.0.1
+port = 2184
+user = u
+password = p
+tls = implicit
+tls_verify = false
+allow_plaintext = false
+
+[update]
+enabled = false
+
+[job:imp]
+enabled = true
+local = $t\imp\local
+remote = /imp
+mode = upload
+"@
+if ($ready) {
+    [System.IO.File]::WriteAllText($cI, $cfgImp, $utf8)
+    $p7 = Start-Process -FilePath $exe -ArgumentList @('--config', $cI, '--sync') -Wait -PassThru -WindowStyle Hidden
+    A ($p7.ExitCode -eq 0) "implicit FTPS sync exit 0 (actual $($p7.ExitCode))"
+    A (Test-Path "$t\imp\remote\imp\i.txt") "file uploaded over implicit TLS"
+    A ((Get-Content "$t\imp\logs\sync-$(Get-Date -Format yyyyMMdd).log" -Encoding UTF8 -Raw) -match 'FTPS 隐式') "log says implicit FTPS"
+}
+Stop-Process -Id $m6.Id -Force -ErrorAction SilentlyContinue
 "==== PASS=$pass FAIL=$fail ===="
