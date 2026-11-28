@@ -413,8 +413,11 @@ namespace FolderSyncer
                 catch (Exception ex)
                 {
                     try { tcp.Close(); } catch { }
-                    // IIS / ProFTPD 对数据通道 TLS 握手时机要求不同，自动换一种方式重试一次
-                    if (_tlsData && attempt == 1)
+                    // 只有「TLS 握手本身」失败才换时机重试；服务器明确拒绝命令（如目录不存在 550）不算，
+                    // 否则会误报成握手失败、还白白重连一次
+                    bool tlsProblem = !(ex is FtpException) &&
+                                      (ex is System.Security.Authentication.AuthenticationException || ex is IOException);
+                    if (_tlsData && attempt == 1 && tlsProblem)
                     {
                         string other = _handshakeMode == "after" ? "before" : "after";
                         Log.Warn("数据通道 TLS 握手（" + _handshakeMode + "）失败，改用 " + other + " 重试：" + ex.Message);
