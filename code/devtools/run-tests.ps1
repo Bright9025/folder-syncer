@@ -110,4 +110,46 @@ Stop-Process -Id $m3.Id -Force -ErrorAction SilentlyContinue
 Stop-Process -Id $m4.Id -Force -ErrorAction SilentlyContinue
 Get-Process MockFtpServer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
+"== F: exclude 用分号分隔，行内注释要空格 =="
+Remove-Item -Recurse -Force "$t\ex" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$t\ex\local", "$t\ex\remote" | Out-Null
+'keep'     | Set-Content "$t\ex\local\a.txt"
+'tmp'      | Set-Content "$t\ex\local\b.tmp"
+'db'       | Set-Content "$t\ex\local\Thumbs.db"
+'ini'      | Set-Content "$t\ex\local\desktop.ini"
+'lock'     | Set-Content "$t\ex\local\x.lock"
+Set-Content -Path "$t\ex\local\~`$doc.docx" -Value 'word'
+$m5 = Start-Process -FilePath $mockExe -ArgumentList @("--root=$t\ex\remote", '--port=2183') -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 900
+$cA = "$t\ex\cfg.ini"
+$cfgEx = @"
+[general]
+log_dir=$t\ex\logs
+state_dir=$t\ex\state
+
+[server]
+host = 127.0.0.1
+port = 2183 ; 行内注释：值后面先空格再写注释
+user = u
+password = p
+tls = off
+allow_plaintext = true
+
+[update]
+enabled = false
+
+[job:ex]
+enabled = true
+local = $t\ex\local
+remote = /ex
+mode = upload
+exclude = ~`$*; *.tmp; Thumbs.db; desktop.ini; .DS_Store; *.swp; *.lock
+"@
+[System.IO.File]::WriteAllText($cA, $cfgEx, $utf8)
+$p6 = Start-Process -FilePath $exe -ArgumentList @('--config', $cA, '--sync') -Wait -PassThru -WindowStyle Hidden
+A ($p6.ExitCode -eq 0) "exclude/comment config run exit 0 (actual $($p6.ExitCode))"
+$up = @(Get-ChildItem "$t\ex\remote\ex" -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+A ($up.Count -eq 1 -and $up[0] -eq 'a.txt') "only a.txt uploaded, 5 files excluded (actual: $($up -join ','))"
+A ((Get-Content "$t\ex\logs\last-run.txt" -Encoding UTF8 -Raw) -match '上传 1 个') "summary counts 1 upload"
+Stop-Process -Id $m5.Id -Force -ErrorAction SilentlyContinue
 "==== PASS=$pass FAIL=$fail ===="
