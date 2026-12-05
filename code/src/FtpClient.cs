@@ -413,16 +413,28 @@ namespace FolderSyncer
                 catch (Exception ex)
                 {
                     try { tcp.Close(); } catch { }
-                    // 只有「TLS 握手本身」失败才换时机重试；服务器明确拒绝命令（如目录不存在 550）不算，
-                    // 否则会误报成握手失败、还白白重连一次
-                    bool tlsProblem = !(ex is FtpException) &&
-                                      (ex is System.Security.Authentication.AuthenticationException || ex is IOException);
-                    if (_tlsData && attempt == 1 && tlsProblem)
+                    if (attempt == 1)
                     {
-                        string other = _handshakeMode == "after" ? "before" : "after";
-                        Log.Warn("数据通道 TLS 握手（" + _handshakeMode + "）失败，改用 " + other + " 重试：" + ex.Message);
-                        _handshakeMode = other;
-                        Reconnect();
+                        // TLS 握手本身失败才换时机；其它失败（超时、连接被重置、应答错位）一律重连重试一次，
+                        // 否则控制连接里残留的应答会让后面每个文件都跟着报错
+                        bool tlsProblem = !(ex is FtpException) &&
+                                          (ex is System.Security.Authentication.AuthenticationException || ex is IOException);
+                        if (_tlsData && tlsProblem)
+                        {
+                            string other = _handshakeMode == "after" ? "before" : "after";
+                            Log.Warn("数据通道 TLS 握手（" + _handshakeMode + "）失败，改用 " + other + " 重试：" + ex.Message);
+                            _handshakeMode = other;
+                        }
+                        else
+                        {
+                            Log.Warn("传输失败，重连后重试一次：" + ex.Message);
+                        }
+                        try { Reconnect(); }
+                        catch (Exception rex)
+                        {
+                            Log.Error("重连失败：" + rex.Message);
+                            throw;
+                        }
                         continue;
                     }
                     throw;
@@ -444,8 +456,15 @@ namespace FolderSyncer
         {
             try { if (_ctrl != null) { SendRaw("QUIT"); } } catch { }
             CloseControl();
+            _knownDirs.Clear();
             Connect();
             Login();
+        }
+
+        /// <summary>服务器上目录可能被别处删掉了，清掉「已确认存在」的缓存，下次重新创建/确认</summary>
+        public void ForgetDirCache()
+        {
+            _knownDirs.Clear();
         }
 
         private void CloseControl()
@@ -811,7 +830,14 @@ namespace FolderSyncer
         public long DownloadFile(string remotePath, string localPath, Action<long, long> progress, out string sha256Hex)
         {
             long total = -1;
-            try { total = Size(remotePath); } catch { }
+            try { total = Size(remotePath); }
+            catch (Exception ex)
+            {
+                // SIZE 没读到应答时控制连接已经错位，重连一次再继续
+                Log.Warn("查询文件大小失败，重连后继续：" + ex.Message);
+                try { Reconnect(); } catch { }
+                total = -1;
+            }
             string dir = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             long done = 0;

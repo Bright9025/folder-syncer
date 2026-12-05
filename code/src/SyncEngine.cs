@@ -449,8 +449,10 @@ namespace FolderSyncer
                         Log.Error("[job] 放弃 " + rel + "：" + ex.Message);
                         return false;
                     }
+                    // 服务器上目录可能已被保存端删掉，清缓存后重建；无论连接状态都重连一次，保证应答对齐
+                    if (ex is FtpException && ((FtpException)ex).Code == 550) ftp.ForgetDirCache();
                     Thread.Sleep(_cfg.General.RetryDelayMs);
-                    try { if (!ftp.Connected) ftp.Reconnect(); } catch { try { ftp.Reconnect(); } catch { } }
+                    try { ftp.Reconnect(); } catch { }
                 }
             }
             return false;

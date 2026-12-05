@@ -113,80 +113,94 @@ namespace FolderSyncer
                     }
 
                     string part = target + ".part";
-                    try
+                    int maxAttempts = Math.Max(1, _cfg.General.MaxRetries);
+                    for (int attempt = 1; attempt <= maxAttempts; attempt++)
                     {
-                        long n;
-                        string gotHash = DownloadVerified(ftp, absRemote, part, e.Size, out n);
-
-                        long expectSize;
-                        string expectHash;
-                        if (job.VerifyHash && journal.TryGet(rel, out expectSize, out expectHash) && expectHash.Length > 0 &&
-                            !string.Equals(gotHash, expectHash, StringComparison.OrdinalIgnoreCase))
+                        bool noRetry = false;
+                        try
                         {
-                            Log.Warn("[archive:" + job.Name + "] 哈希不符，重新下载一次：" + rel);
+                            long n;
+                            string gotHash = DownloadVerified(ftp, absRemote, part, e.Size, out n);
+
+                            long expectSize;
+                            string expectHash;
+                            if (job.VerifyHash && journal.TryGet(rel, out expectSize, out expectHash) && expectHash.Length > 0 &&
+                                !string.Equals(gotHash, expectHash, StringComparison.OrdinalIgnoreCase))
+                            {
+                                Log.Warn("[archive:" + job.Name + "] 哈希不符，重新下载一次：" + rel);
+                                try { if (File.Exists(part)) File.Delete(part); } catch { }
+                                gotHash = DownloadVerified(ftp, absRemote, part, e.Size, out n);
+
+                                if (!string.Equals(gotHash, expectHash, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    int attempts = redo.Attempts(rel) + 1;
+                                    if (attempts >= 3)
+                                    {
+                                        redo.Remove(rel);
+                                        Log.Error("[archive:" + job.Name + "] " + rel + " 连续 " + attempts +
+                                                  " 次校验失败，停止自动重传，请检查网络或是否有程序在改动文件；服务器文件保留");
+                                    }
+                                    else
+                                    {
+                                        redo.Set(rel, expectHash, attempts);
+                                        Log.Warn("[archive:" + job.Name + "] " + rel + " 重下后哈希仍不符（第 " + attempts +
+                                                 " 次），已标记为需要重传，上传端下次会重传；服务器文件保留");
+                                    }
+                                    noRetry = true;
+                                    throw new IOException("哈希不符（重试一次仍不符）：上传端 " + expectHash + "，下载后 " + gotHash);
+                                }
+                                Log.Info("[archive:" + job.Name + "] 重新下载后哈希一致：" + rel);
+                            }
+
+                            bool duplicated = false;
+                            if (File.Exists(target) && SameContent(target, part))
+                            {
+                                duplicated = true;
+                                File.Delete(part);
+                            }
+                            else
+                            {
+                                if (File.Exists(target))
+                                {
+                                    string backup = Path.Combine(localRoot, "_history", stamp, rel.Replace('/', Path.DirectorySeparatorChar));
+                                    Directory.CreateDirectory(Path.GetDirectoryName(backup));
+                                    if (File.Exists(backup)) File.Delete(backup);
+                                    File.Move(target, backup);
+                                }
+                                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                                if (File.Exists(target)) File.Delete(target);
+                                File.Move(part, target);
+                            }
+
+                            ftp.DeleteFile(absRemote);
+                            res.Deleted++;
+                            res.Downloaded++;
+                            res.Bytes += n;
+                            if (duplicated) res.Duplicate++;
+                            manifest.Add(rel, n, DateTime.UtcNow);
+                            if (job.VerifyHash)
+                            {
+                                journal.Remove(rel);
+                                redo.Remove(rel);
+                            }
+                            Log.Info("[archive:" + job.Name + "] 归档 " + rel + "（" + Util.FormatBytes(n) + "）" +
+                                     (duplicated ? "，本地已有相同内容" : ""));
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
                             try { if (File.Exists(part)) File.Delete(part); } catch { }
-                            gotHash = DownloadVerified(ftp, absRemote, part, e.Size, out n);
-
-                            if (!string.Equals(gotHash, expectHash, StringComparison.OrdinalIgnoreCase))
+                            if (noRetry || attempt >= maxAttempts)
                             {
-                                int attempts = redo.Attempts(rel) + 1;
-                                if (attempts >= 3)
-                                {
-                                    redo.Remove(rel);
-                                    Log.Error("[archive:" + job.Name + "] " + rel + " 连续 " + attempts +
-                                              " 次校验失败，停止自动重传，请检查网络或是否有程序在改动文件；服务器文件保留");
-                                }
-                                else
-                                {
-                                    redo.Set(rel, expectHash, attempts);
-                                    Log.Warn("[archive:" + job.Name + "] " + rel + " 重下后哈希仍不符（第 " + attempts +
-                                             " 次），已标记为需要重传，上传端下次会重传；服务器文件保留");
-                                }
-                                throw new IOException("哈希不符（重试一次仍不符）：上传端 " + expectHash + "，下载后 " + gotHash);
+                                res.Errors++;
+                                Log.Error("[archive:" + job.Name + "] 归档失败（服务器文件保留）：" + rel + "：" + ex.Message);
+                                try { ftp.Reconnect(); } catch { }
+                                break;
                             }
-                            Log.Info("[archive:" + job.Name + "] 重新下载后哈希一致：" + rel);
+                            Log.Warn("[archive:" + job.Name + "] 归档失败，重连后重试（第 " + attempt + "/" + maxAttempts + " 次）：" + rel + "：" + ex.Message);
+                            Thread.Sleep(_cfg.General.RetryDelayMs);
+                            try { ftp.Reconnect(); } catch { }
                         }
-
-                        bool duplicated = false;
-                        if (File.Exists(target) && SameContent(target, part))
-                        {
-                            duplicated = true;
-                            File.Delete(part);
-                        }
-                        else
-                        {
-                            if (File.Exists(target))
-                            {
-                                string backup = Path.Combine(localRoot, "_history", stamp, rel.Replace('/', Path.DirectorySeparatorChar));
-                                Directory.CreateDirectory(Path.GetDirectoryName(backup));
-                                if (File.Exists(backup)) File.Delete(backup);
-                                File.Move(target, backup);
-                            }
-                            Directory.CreateDirectory(Path.GetDirectoryName(target));
-                            if (File.Exists(target)) File.Delete(target);
-                            File.Move(part, target);
-                        }
-
-                        ftp.DeleteFile(absRemote);
-                        res.Deleted++;
-                        res.Downloaded++;
-                        res.Bytes += n;
-                        if (duplicated) res.Duplicate++;
-                        manifest.Add(rel, n, DateTime.UtcNow);
-                        if (job.VerifyHash)
-                        {
-                            journal.Remove(rel);
-                            redo.Remove(rel);
-                        }
-                        Log.Info("[archive:" + job.Name + "] 归档 " + rel + "（" + Util.FormatBytes(n) + "）" +
-                                 (duplicated ? "，本地已有相同内容" : ""));
-                    }
-                    catch (Exception ex)
-                    {
-                        res.Errors++;
-                        try { if (File.Exists(part)) File.Delete(part); } catch { }
-                        Log.Error("[archive:" + job.Name + "] 归档失败（服务器文件保留）：" + rel + "：" + ex.Message);
-                        if (!ftp.Connected) { try { ftp.Reconnect(); } catch { } }
                     }
                 }
 
