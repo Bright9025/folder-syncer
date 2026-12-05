@@ -17,7 +17,7 @@ namespace FolderSyncer
             string exePath = Assembly.GetExecutingAssembly().Location;
             string baseDir = Path.GetDirectoryName(exePath);
             string configPath = Path.Combine(baseDir, "config.ini");
-            bool dryRun = false, verbose = false, test = false, install = false, uninstall = false, help = false, archive = false;
+            bool dryRun = false, verbose = false, test = false, install = false, uninstall = false, help = false, archive = false, update = false;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -32,6 +32,7 @@ namespace FolderSyncer
                 else if (a == "--dry-run" || a == "/dry-run") dryRun = true;
                 else if (a == "--verbose" || a == "/verbose") verbose = true;
                 else if (a == "--archive" || a == "/archive") archive = true;
+                else if (a == "--update" || a == "/update" || a == "--check-update") update = true;
                 else if (a == "--help" || a == "/help" || a == "-h" || a == "/?") help = true;
             }
 
@@ -79,6 +80,16 @@ namespace FolderSyncer
 
             // 上次下载的新版本在这里就位（本次仍用旧进程跑完）
             Updater.ApplyPending(exePath);
+
+            if (update)
+            {
+                string rep;
+                int st = Updater.ForceUpdate(cfg, exePath, archive, out rep);
+                Log.Info("立即更新：" + rep.Replace("\r\n", " | "));
+                WriteReport(cfg.LogDirAbs, "update-report.txt",
+                    "FolderSyncer 更新结果\r\n时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n配置：" + configPath + "\r\n\r\n" + rep);
+                return st == 2 ? 1 : 0;
+            }
 
             if (install)
             {
@@ -285,6 +296,7 @@ namespace FolderSyncer
             sb.AppendLine("  FolderSyncer.exe --sync              同上（计划任务用）");
             sb.AppendLine("  FolderSyncer.exe --test              连接测试 -> logs\\test-report.txt");
             sb.AppendLine("  FolderSyncer.exe --archive           保存端：把服务器文件拉回本地归档并更新清单");
+            sb.AppendLine("  FolderSyncer.exe --update            立即检查并安装更新 -> logs\\update-report.txt");
             sb.AppendLine("  FolderSyncer.exe --install-task      注册计划任务 -> logs\\install-report.txt");
             sb.AppendLine("  FolderSyncer.exe --uninstall-task    删除计划任务 -> logs\\install-report.txt");
             sb.AppendLine("  FolderSyncer.exe --dry-run           演练，不上传不删除");
@@ -293,6 +305,7 @@ namespace FolderSyncer
             sb.AppendLine("  FolderSyncer.exe --help              把本说明写到 logs\\help.txt");
             sb.AppendLine();
             sb.AppendLine("常用文件：logs\\last-run.txt（最近一次同步的摘要）、logs\\sync-年月日.log（详细日志）");
+            sb.AppendLine("同步或归档结束后会按 [update] check_hours 自动检查更新；check_hours = 0 表示每次都检查。");
             return sb.ToString();
         }
 

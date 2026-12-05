@@ -103,7 +103,7 @@ namespace FolderSyncer
                 }
 
                 string last = LastCheckPath(baseDir);
-                if (File.Exists(last))
+                if (cfg.Update.CheckHours > 0 && File.Exists(last))
                 {
                     string raw = File.ReadAllText(last, Encoding.UTF8).Trim();
                     DateTime when;
@@ -186,6 +186,98 @@ namespace FolderSyncer
             }
         }
 
+
+        /// <summary>--update：立即检查并下载，下载后马上替换 exe（下次运行就是新版本）</summary>
+        /// <returns>0 = 已是最新，1 = 已更新，2 = 失败</returns>
+        public static int ForceUpdate(AppConfig cfg, string exePath, bool isArchive, out string report)
+        {
+            StringBuilder sb = new StringBuilder();
+            report = "";
+            try
+            {
+                string baseDir = Path.GetDirectoryName(exePath);
+                Directory.CreateDirectory(UpdatesDir(baseDir));
+                Version current = Assembly.GetExecutingAssembly().GetName().Version;
+                sb.AppendLine("当前版本：v" + current);
+
+                string json;
+                try { json = HttpGet("https://api.github.com/repos/" + cfg.Update.Repo + "/releases/latest"); }
+                catch (Exception ex)
+                {
+                    sb.AppendLine("检查失败：" + ex.Message);
+                    report = sb.ToString();
+                    return 2;
+                }
+
+                string tag;
+                if (!TryMatch(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"", out tag))
+                {
+                    sb.AppendLine("无法解析 GitHub 返回的版本信息");
+                    report = sb.ToString();
+                    return 2;
+                }
+                Version latest;
+                if (!TryParseVersion(tag, out latest))
+                {
+                    sb.AppendLine("版本号无法识别：" + tag);
+                    report = sb.ToString();
+                    return 2;
+                }
+                sb.AppendLine("远端最新：v" + latest);
+                if (latest <= current)
+                {
+                    sb.AppendLine("已经是最新版本，无需更新。");
+                    report = sb.ToString();
+                    return 0;
+                }
+
+                string verText = latest.ToString(3);
+                string wanted = AssetName(cfg, verText, isArchive);
+                string url = FindAssetUrl(json, wanted);
+                if (url == null)
+                {
+                    string fallback = "folder-syncer-v" + verText + ".zip";
+                    url = FindAssetUrl(json, fallback);
+                    sb.AppendLine(url == null ? ("找不到发布包：" + wanted + " / " + fallback) : ("改用完整包：" + fallback));
+                    if (url == null)
+                    {
+                        report = sb.ToString();
+                        return 2;
+                    }
+                }
+
+                sb.AppendLine("下载 " + url);
+                string zip = Path.Combine(UpdatesDir(baseDir), "v" + verText + ".zip");
+                DownloadFile(url, zip);
+                string extractDir = Path.Combine(UpdatesDir(baseDir), "v" + verText);
+                Directory.CreateDirectory(extractDir);
+                string newExe = ExtractExe(zip, extractDir);
+                if (newExe == null)
+                {
+                    sb.AppendLine("下载的包里没有 " + ExeName);
+                    report = sb.ToString();
+                    return 2;
+                }
+
+                File.WriteAllText(PendingPath(baseDir), newExe + "\r\nv" + verText + "\r\n", new UTF8Encoding(false));
+                ApplyPending(exePath);
+                if (File.Exists(newExe))
+                {
+                    sb.AppendLine("下载完成，但替换 exe 失败（可能被占用），下次运行启动时再试。");
+                    report = sb.ToString();
+                    return 2;
+                }
+                sb.AppendLine("已更新到 v" + verText + "，本次运行仍用旧版本，下次启动即生效。");
+                report = sb.ToString();
+                return 1;
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("更新失败：" + ex.Message);
+                report = sb.ToString();
+                return 2;
+            }
+        }
         private static string AssetName(AppConfig cfg, string ver, bool isArchive)
         {
             string asset = cfg.Update.Asset;

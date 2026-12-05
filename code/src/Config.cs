@@ -316,7 +316,7 @@ namespace FolderSyncer
             if (General.Parallel < 1) General.Parallel = 1;
             if (General.Parallel > 8) General.Parallel = 8;
             if (Schedule.Mode != "archive") Schedule.Mode = "sync";
-            if (Update.CheckHours < 1) Update.CheckHours = 24;
+            if (Update.CheckHours < 0) Update.CheckHours = 24;   // 0 = 每次运行都检查
             if (Update.Asset != "upload" && Update.Asset != "archive") Update.Asset = "auto";
             if (string.IsNullOrEmpty(Update.Repo)) Update.Repo = "Bright9025/folder-syncer";
             Server.RemoteRoot = Util.NormalizeRemote(Server.RemoteRoot);
