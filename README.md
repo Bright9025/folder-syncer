@@ -13,7 +13,7 @@
 
 > 无安装 · 无第三方依赖 · 无窗口 · 无托盘 · 无弹窗
 
-> 当前版本：**v1.1.1** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
+> 当前版本：**v1.1.2** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
 
 </div>
 
