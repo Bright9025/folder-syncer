@@ -13,7 +13,7 @@ A silent, popup-free Windows directory sync tool: push folders to your own serve
 
 > No installer · No third-party dependencies · No windows · No tray icon · No dialogs
 
-> Current version: **v1.1.2** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
+> Current version: **v1.1.3** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
 
 </div>
 
@@ -205,8 +205,10 @@ The agent only speaks **explicit FTPS** (`AUTH TLS` → `PBSZ` / `PROT P`, still
 | --- | --- |
 | `enabled` | Check for updates automatically, default `true` |
 | `repo` | Repository, default `Bright9025/folder-syncer` |
-| `check_hours` | Minimum interval between checks (hours), default 24 |
+| `check_hours` | Minimum interval between checks (hours), default 24; `0` = check after every run |
 | `asset` | Which package: `auto` (by role) / `upload` / `archive` |
+
+Update right away: run `update-now.bat` or `FolderSyncer.exe --update`; the result goes to `logs\update-report.txt`.
 
 > The check happens **after** a sync/archive run, downloads into `updates\v<version>\`, and the exe is replaced at the **start of the next run** (the old binary stays as `FolderSyncer.exe.old`).
 > Check, download and swap failures are logged only and never block the sync itself.
@@ -266,6 +268,7 @@ The first run after enabling `verify_hash` reads every file once.
 | `--archive` | Run one archive pass (pull, delete server copy, update manifest) |
 | `--test` | Connection test → `logs\test-report.txt` |
 | `--install-task` / `--uninstall-task` | Register / remove the scheduled task → `logs\install-report.txt` |
+| `--update` | Check and install an update right now → `logs\update-report.txt` |
 | `--dry-run` | Preview only: nothing is uploaded, deleted or downloaded |
 | `--verbose` | Log every FTP command |
 | `--config <path>` | Use a specific config file |

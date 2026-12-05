@@ -13,7 +13,7 @@
 
 > 无安装 · 无第三方依赖 · 无窗口 · 无托盘 · 无弹窗
 
-> 当前版本：**v1.1.2** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
+> 当前版本：**v1.1.3** · [GitHub Releases](https://github.com/Bright9025/folder-syncer/releases)
 
 </div>
 
@@ -210,8 +210,10 @@ remote = /你的目录
 | --- | --- |
 | `enabled` | 是否自动检查更新，默认 `true` |
 | `repo` | 仓库，默认 `Bright9025/folder-syncer` |
-| `check_hours` | 两次检查的最小间隔（小时），默认 24 |
+| `check_hours` | 两次检查的最小间隔（小时），默认 24；`0` = 每次同步/归档结束后都检查 |
 | `asset` | 取哪个发布包：`auto`（按当前角色）/ `upload` / `archive` |
+
+立即更新（不等下次运行）：双击 `update-now.bat`，或运行 `FolderSyncer.exe --update`，结果写进 `logs\update-report.txt`。
 
 > 更新只在本次同步/归档**结束之后**检查，下载到 `updates\v<版本>\`，**下一次运行开始时**才替换 exe（旧文件保留为 `FolderSyncer.exe.old`）。
 > 检查失败、下载失败、替换失败都只写日志，**绝不影响同步本身**。
@@ -271,6 +273,7 @@ a.txt	14	639312164783098361
 | `--archive` | 归档一次（保存端：拉取 + 删除服务器副本 + 更新清单） |
 | `--test` | 连接测试 → `logs\test-report.txt` |
 | `--install-task` / `--uninstall-task` | 注册 / 删除计划任务 → `logs\install-report.txt` |
+| `--update` | 立即检查并安装更新 → `logs\update-report.txt` |
 | `--dry-run` | 演练：只写「将要做什么」，不传不删不下载 |
 | `--verbose` | 日志记录每一条 FTP 命令 |
 | `--config <路径>` | 指定配置文件 |
