@@ -139,4 +139,172 @@ A ($sum -match '超限跳过 1 个') "summary reports skipped oversize file"
 Stop-Process -Id $mock2.Id -Force -ErrorAction SilentlyContinue
 Get-Process MockFtpServer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
+"== 5) 并发上传（parallel=3）=="
+$t5 = "$t\par"
+Remove-Item -Recurse -Force $t5 -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$t5\local", "$t5\remote" | Out-Null
+1..8 | ForEach-Object { Set-Content "$t5\local\f$_.txt" ("data-" * 200) }
+$mockP = Start-Process -FilePath $mockExe -ArgumentList @("--root=$t5\remote", '--port=2191') -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 900
+$cfgP = @"
+[general]
+log_dir=$t5\logs
+state_dir=$t5\state
+parallel = 3
+
+[server]
+host = 127.0.0.1
+port = 2191
+user = u
+password = p
+tls = off
+allow_plaintext = true
+
+[update]
+enabled = false
+
+[job:p]
+enabled = true
+local = $t5\local
+remote = /p
+mode = upload
+"@
+[System.IO.File]::WriteAllText("$t5\cfg.ini", $cfgP, $utf8)
+$pp = Start-Process -FilePath $exe -ArgumentList @('--config', "$t5\cfg.ini", '--sync') -Wait -PassThru -WindowStyle Hidden
+A ($pp.ExitCode -eq 0) "parallel sync exit 0 (actual $($pp.ExitCode))"
+$up5 = @(Get-ChildItem "$t5\remote\p" -File -ErrorAction SilentlyContinue)
+A ($up5.Count -eq 8) "all 8 files uploaded (actual $($up5.Count))"
+$pLog = Get-Content "$t5\logs\sync-$(Get-Date -Format yyyyMMdd).log" -Encoding UTF8 -Raw
+A ($pLog -match '并发上传：3') "log says 3 parallel workers"
+Stop-Process -Id $mockP.Id -Force -ErrorAction SilentlyContinue
+
+"== 6) 断点续传（REST）=="
+$t6 = "$t\resume"
+Remove-Item -Recurse -Force $t6 -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$t6\remote\rc", "$t6\up", "$t6\arc" | Out-Null
+$content = ("0123456789abcdefghij" * 5000)   # 100 KB
+[System.IO.File]::WriteAllText("$t6\up\big.txt", $content, $utf8)
+$mockR = Start-Process -FilePath $mockExe -ArgumentList @("--root=$t6\remote", '--port=2192') -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 900
+$cfgR = @"
+[general]
+log_dir=$t6\logs
+state_dir=$t6\state
+parallel = 1
+
+[server]
+host = 127.0.0.1
+port = 2192
+user = u
+password = p
+tls = off
+allow_plaintext = true
+
+[update]
+enabled = false
+
+[job:r]
+enabled = true
+local = $t6\up
+remote = /rc
+mode = upload
+"@
+[System.IO.File]::WriteAllText("$t6\up.ini", $cfgR, $utf8)
+Start-Process -FilePath $exe -ArgumentList @('--config', "$t6\up.ini", '--sync') -Wait -WindowStyle Hidden | Out-Null
+# 预置一半的 .part，模拟上次中断
+$bytes = [System.IO.File]::ReadAllBytes("$t6\remote\rc\big.txt")
+$half = [int]($bytes.Length / 2)
+[System.IO.File]::WriteAllBytes("$t6\arc\big.txt.part", $bytes[0..($half-1)])
+$cfgA = @"
+[general]
+log_dir=$t6\logsA
+state_dir=$t6\stateA
+parallel = 1
+
+[server]
+host = 127.0.0.1
+port = 2192
+user = u
+password = p
+tls = off
+allow_plaintext = true
+
+[update]
+enabled = false
+
+[job:r]
+enabled = true
+local = $t6\arc
+remote = /rc
+verify_hash = false
+"@
+[System.IO.File]::WriteAllText("$t6\arc.ini", $cfgA, $utf8)
+$pr = Start-Process -FilePath $exe -ArgumentList @('--config', "$t6\arc.ini", '--archive') -Wait -PassThru -WindowStyle Hidden
+A ($pr.ExitCode -eq 0) "resume archive exit 0 (actual $($pr.ExitCode))"
+$got = [System.IO.File]::ReadAllText("$t6\arc\big.txt", $utf8)
+A ($got -eq $content) "resumed file content is complete and correct"
+$aLog = Get-Content "$t6\logsA\sync-$(Get-Date -Format yyyyMMdd).log" -Encoding UTF8 -Raw
+A ($aLog -match '断点续传') "log says resumed from existing .part"
+Stop-Process -Id $mockR.Id -Force -ErrorAction SilentlyContinue
+"== 7) 并发下载（parallel=3）=="
+$t7 = "$t\pardl"
+Remove-Item -Recurse -Force $t7 -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$t7\remote\pd", "$t7\up", "$t7\arc" | Out-Null
+$mockD = Start-Process -FilePath $mockExe -ArgumentList @("--root=$t7\remote", '--port=2193') -PassThru -WindowStyle Hidden
+Start-Sleep -Milliseconds 900
+1..6 | ForEach-Object { Set-Content "$t7\up\d$_.txt" ("row-" * 300) }
+$cfgUp = @"
+[general]
+log_dir=$t7\logsU
+state_dir=$t7\stateU
+parallel = 1
+
+[server]
+host = 127.0.0.1
+port = 2193
+user = u
+password = p
+tls = off
+allow_plaintext = true
+
+[update]
+enabled = false
+
+[job:d]
+enabled = true
+local = $t7\up
+remote = /pd
+mode = upload
+"@
+[System.IO.File]::WriteAllText("$t7\up.ini", $cfgUp, $utf8)
+Start-Process -FilePath $exe -ArgumentList @('--config', "$t7\up.ini", '--sync') -Wait -WindowStyle Hidden | Out-Null
+$cfgDl = @"
+[general]
+log_dir=$t7\logsD
+state_dir=$t7\stateD
+parallel = 3
+
+[server]
+host = 127.0.0.1
+port = 2193
+user = u
+password = p
+tls = off
+allow_plaintext = true
+
+[update]
+enabled = false
+
+[job:d]
+enabled = true
+local = $t7\arc
+remote = /pd
+verify_hash = false
+"@
+[System.IO.File]::WriteAllText("$t7\arc.ini", $cfgDl, $utf8)
+$pd = Start-Process -FilePath $exe -ArgumentList @('--config', "$t7\arc.ini", '--archive') -Wait -PassThru -WindowStyle Hidden
+A ($pd.ExitCode -eq 0) "parallel archive exit 0 (actual $($pd.ExitCode))"
+A (@(Get-ChildItem "$t7\arc" -File -ErrorAction SilentlyContinue).Count -eq 6) "all 6 files archived"
+A (([System.IO.File]::ReadAllText("$t7\logsD\sync-$(Get-Date -Format yyyyMMdd).log", [Text.Encoding]::UTF8)) -match '并发下载：3') "log says 3 download workers"
+Stop-Process -Id $mockD.Id -Force -ErrorAction SilentlyContinue
 "==== PASS=$pass FAIL=$fail ===="

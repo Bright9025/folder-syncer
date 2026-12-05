@@ -98,6 +98,7 @@ namespace FolderSyncer
         public string ServerBanner = "";
         public bool SupportsMlsd = false;
         public bool SupportsMfmt = false;
+        public bool SupportsRest = false;
 
         public FtpClient(ServerConfig cfg)
         {
@@ -204,7 +205,9 @@ namespace FolderSyncer
                 string t = r.Text.ToUpperInvariant();
                 SupportsMlsd = t.IndexOf("MLSD", StringComparison.Ordinal) >= 0;
                 SupportsMfmt = t.IndexOf("MFMT", StringComparison.Ordinal) >= 0;
+                SupportsRest = t.IndexOf("REST STREAM", StringComparison.Ordinal) >= 0;
                 if (SupportsMlsd) Log.Debug("服务器支持 MLSD（精确目录列表）");
+                if (SupportsRest) Log.Debug("服务器支持 REST STREAM（可断点续传）");
                 if (SupportsMfmt) Log.Debug("服务器支持 MFMT（可保留文件修改时间）");
             }
             catch (Exception ex)
@@ -386,6 +389,12 @@ namespace FolderSyncer
         /// <summary>发起一次数据传输：先 PASV+连数据口，再发命令，最后按配置决定握手时机。</summary>
         private Transfer BeginTransfer(string command)
         {
+            return BeginTransfer(command, 0);
+        }
+
+        /// <summary>restOffset &gt; 0 时先发 REST，让服务器从指定字节继续（断点续传）</summary>
+        private Transfer BeginTransfer(string command, long restOffset)
+        {
             int attempt = 0;
             while (true)
             {
@@ -400,6 +409,11 @@ namespace FolderSyncer
                     {
                         s = SecureData(s);
                         secured = true;
+                    }
+                    if (restOffset > 0)
+                    {
+                        FtpReply rr = SendCommand("REST " + restOffset.ToString(CultureInfo.InvariantCulture));
+                        if (rr.Code != 350) throw new FtpException(rr.Code, "服务器拒绝断点续传（REST " + restOffset + "）：" + rr.Text);
                     }
                     FtpReply r = SendCommand(command);
                     if (r.Code < 100 || r.Code >= 200)
@@ -840,12 +854,49 @@ namespace FolderSyncer
             }
             string dir = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            // 断点续传：已有 .part 且比远端小，就从它末尾继续
+            long offset = 0;
+            if (SupportsRest && total > 0 && File.Exists(localPath))
+            {
+                try { offset = new FileInfo(localPath).Length; } catch { offset = 0; }
+                if (offset >= total)
+                {
+                    // 已经下完或比远端大，重来
+                    try { File.Delete(localPath); } catch { }
+                    offset = 0;
+                }
+                if (offset > 0) Log.Info("断点续传 " + Path.GetFileName(remotePath) + "：从 " + Util.FormatBytes(offset) + " 继续");
+            }
+
             long done = 0;
             using (SHA256 sha = SHA256.Create())
             {
-                using (Transfer t = BeginTransfer("RETR " + remotePath))
+                // 续传时先把已有部分读进哈希，保证最终哈希覆盖整个文件
+                if (offset > 0)
                 {
-                    using (FileStream fs = new FileStream(localPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    try
+                    {
+                        using (FileStream pre = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            byte[] pbuf = new byte[65536];
+                            int pn;
+                            while ((pn = pre.Read(pbuf, 0, pbuf.Length)) > 0) sha.TransformBlock(pbuf, 0, pn, null, 0);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn("读取已有分片失败，改为从头下载：" + ex.Message);
+                        offset = 0;
+                        sha.Dispose();
+                        sha256Hex = "";
+                        return DownloadFile(remotePath, localPath, progress, out sha256Hex);
+                    }
+                }
+
+                using (Transfer t = BeginTransfer("RETR " + remotePath, offset))
+                {
+                    using (FileStream fs = new FileStream(localPath, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None))
                     {
                         byte[] buf = new byte[65536];
                         int n;
@@ -854,7 +905,7 @@ namespace FolderSyncer
                             fs.Write(buf, 0, n);
                             sha.TransformBlock(buf, 0, n, null, 0);
                             done += n;
-                            if (progress != null && total > 0) progress(done, total);
+                            if (progress != null && total > 0) progress(offset + done, total);
                         }
                     }
                     EndTransfer(t);
@@ -862,7 +913,7 @@ namespace FolderSyncer
                 sha.TransformFinalBlock(new byte[0], 0, 0);
                 sha256Hex = Util.Sha256Hex(sha.Hash);
             }
-            return done;
+            return offset + done;
         }
 
         /// <summary>上传文件：先写 .synctmp，再改名，避免中断时把服务器上的旧文件写坏。</summary>

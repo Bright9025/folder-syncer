@@ -20,12 +20,13 @@ namespace FolderSyncer
     /// </summary>
     internal sealed class Manifest
     {
+        private readonly object _lock = new object();
         private readonly Dictionary<string, ManifestEntry> _map =
             new Dictionary<string, ManifestEntry>(StringComparer.OrdinalIgnoreCase);
 
         public string RemotePath = "";
         public bool Loaded;
-        public int Count { get { return _map.Count; } }
+        public int Count { get { lock (_lock) { return _map.Count; } } }
 
         public bool Contains(string rel)
         {
@@ -34,11 +35,14 @@ namespace FolderSyncer
 
         public void Add(string rel, long size, DateTime archivedAtUtc)
         {
-            ManifestEntry e = new ManifestEntry();
-            e.Rel = Normalize(rel);
-            e.Size = size;
-            e.ArchivedAtUtc = archivedAtUtc;
-            _map[e.Rel] = e;
+            lock (_lock)
+            {
+                ManifestEntry e = new ManifestEntry();
+                e.Rel = Normalize(rel);
+                e.Size = size;
+                e.ArchivedAtUtc = archivedAtUtc;
+                _map[e.Rel] = e;
+            }
         }
 
         private static string Normalize(string rel)

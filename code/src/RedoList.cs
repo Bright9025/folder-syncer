@@ -21,12 +21,13 @@ namespace FolderSyncer
     /// </summary>
     internal sealed class RedoList
     {
+        private readonly object _lock = new object();
         private readonly Dictionary<string, RedoEntry> _map =
             new Dictionary<string, RedoEntry>(StringComparer.OrdinalIgnoreCase);
 
         public string RemotePath = "";
         public bool Changed;
-        public int Count { get { return _map.Count; } }
+        public int Count { get { lock (_lock) { return _map.Count; } } }
 
         public static string PathFor(AppConfig cfg, string remoteAbs)
         {
@@ -40,17 +41,22 @@ namespace FolderSyncer
 
         public bool Contains(string rel)
         {
-            return _map.ContainsKey(Norm(rel));
+            lock (_lock) { return _map.ContainsKey(Norm(rel)); }
         }
 
         public int Attempts(string rel)
         {
-            RedoEntry e;
-            return _map.TryGetValue(Norm(rel), out e) ? e.Attempts : 0;
+            lock (_lock)
+            {
+                RedoEntry e;
+                return _map.TryGetValue(Norm(rel), out e) ? e.Attempts : 0;
+            }
         }
 
         public void Set(string rel, string hash, int attempts)
         {
+            lock (_lock)
+            {
             RedoEntry e = new RedoEntry();
             e.Rel = Norm(rel);
             e.Hash = hash == null ? "" : hash.Trim().ToUpperInvariant();
@@ -58,11 +64,12 @@ namespace FolderSyncer
             e.LastFailUtc = DateTime.UtcNow;
             _map[e.Rel] = e;
             Changed = true;
+            }
         }
 
         public void Remove(string rel)
         {
-            if (_map.Remove(Norm(rel))) Changed = true;
+            lock (_lock) { if (_map.Remove(Norm(rel))) Changed = true; }
         }
 
         public static RedoList Load(FtpClient ftp, string remotePath, string workDir)

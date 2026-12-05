@@ -108,6 +108,7 @@ namespace MockFtp
             public string RenameFrom;
             public DataCtx Pending;
             public bool UseUtf8 = true;
+            public long RestOffset;
         }
 
         private static void Handle(object state)
@@ -309,6 +310,16 @@ namespace MockFtp
                 case "MFMT":
                     return DoMfmt(s, arg);
                 case "STOR":
+                    return DoTransfer(s, cmd, arg);
+                case "REST":
+                    {
+                        long off;
+                        if (!long.TryParse(arg.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out off) || off < 0)
+                        { Reply(s, "501 Bad offset"); return true; }
+                        s.RestOffset = off;
+                        Reply(s, "350 Restarting at " + off.ToString(CultureInfo.InvariantCulture) + ". Send STORE or RETRIEVE.");
+                        return true;
+                    }
                 case "RETR":
                     return DoTransfer(s, cmd, arg);
                 default:
@@ -381,7 +392,7 @@ namespace MockFtp
                 Reply(s, "226 Transfer complete");
             }
             catch (Exception ex) { Reply(s, "426 " + ex.Message); }
-            finally { try { ctx.Listener.Stop(); } catch { } s.Pending = null; }
+            finally { try { ctx.Listener.Stop(); } catch { } s.Pending = null; s.RestOffset = 0; }
             return true;
         }
 
@@ -408,6 +419,7 @@ namespace MockFtp
                 {
                     using (FileStream fs = new FileStream(p, FileMode.Open, FileAccess.Read))
                     {
+                        if (s.RestOffset > 0 && s.RestOffset < fs.Length) fs.Seek(s.RestOffset, SeekOrigin.Begin);
                         byte[] buf = new byte[65536];
                         int n;
                         while ((n = fs.Read(buf, 0, buf.Length)) > 0) ctx.Stream.Write(buf, 0, n);
@@ -418,7 +430,7 @@ namespace MockFtp
                 Reply(s, "226 Transfer complete");
             }
             catch (Exception ex) { Reply(s, "426 " + ex.Message); }
-            finally { try { ctx.Listener.Stop(); } catch { } s.Pending = null; }
+            finally { try { ctx.Listener.Stop(); } catch { } s.Pending = null; s.RestOffset = 0; }
             return true;
         }
 

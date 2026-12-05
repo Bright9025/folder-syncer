@@ -20,12 +20,13 @@ namespace FolderSyncer
     /// </summary>
     internal sealed class HashJournal
     {
+        private readonly object _lock = new object();
         private readonly Dictionary<string, HashEntry> _map =
             new Dictionary<string, HashEntry>(StringComparer.OrdinalIgnoreCase);
 
         public string RemotePath = "";
         public bool Changed;
-        public int Count { get { return _map.Count; } }
+        public int Count { get { lock (_lock) { return _map.Count; } } }
 
         public static string PathFor(AppConfig cfg, string remoteAbs)
         {
@@ -34,12 +35,15 @@ namespace FolderSyncer
 
         public bool TryGet(string rel, out long size, out string hash)
         {
-            HashEntry e;
-            if (_map.TryGetValue(Norm(rel), out e))
+            lock (_lock)
             {
-                size = e.Size;
-                hash = e.Hash;
-                return true;
+                HashEntry e;
+                if (_map.TryGetValue(Norm(rel), out e))
+                {
+                    size = e.Size;
+                    hash = e.Hash;
+                    return true;
+                }
             }
             size = 0;
             hash = "";
@@ -48,17 +52,20 @@ namespace FolderSyncer
 
         public void Set(string rel, long size, string hash)
         {
-            HashEntry e = new HashEntry();
-            e.Rel = Norm(rel);
-            e.Size = size;
-            e.Hash = hash == null ? "" : hash.Trim().ToUpperInvariant();
-            _map[e.Rel] = e;
-            Changed = true;
+            lock (_lock)
+            {
+                HashEntry e = new HashEntry();
+                e.Rel = Norm(rel);
+                e.Size = size;
+                e.Hash = hash == null ? "" : hash.Trim().ToUpperInvariant();
+                _map[e.Rel] = e;
+                Changed = true;
+            }
         }
 
         public void Remove(string rel)
         {
-            if (_map.Remove(Norm(rel))) Changed = true;
+            lock (_lock) { if (_map.Remove(Norm(rel))) Changed = true; }
         }
 
         private static string Norm(string rel)

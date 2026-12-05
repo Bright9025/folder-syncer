@@ -56,9 +56,10 @@ namespace FolderSyncer
     internal sealed class StateStore
     {
         private readonly string _path;
+        private readonly object _lock = new object();
         private readonly Dictionary<string, StateEntry> _map = new Dictionary<string, StateEntry>(StringComparer.OrdinalIgnoreCase);
         public bool Loaded;
-        public int Count { get { return _map.Count; } }
+        public int Count { get { lock (_lock) { return _map.Count; } } }
 
         public StateStore(string path)
         {
@@ -67,13 +68,16 @@ namespace FolderSyncer
 
         public bool TryGet(string rel, out long size, out long ticks, out string hash)
         {
-            StateEntry v;
-            if (_map.TryGetValue(rel, out v))
+            lock (_lock)
             {
-                size = v.Size;
-                ticks = v.Ticks;
-                hash = v.Hash;
-                return true;
+                StateEntry v;
+                if (_map.TryGetValue(rel, out v))
+                {
+                    size = v.Size;
+                    ticks = v.Ticks;
+                    hash = v.Hash;
+                    return true;
+                }
             }
             size = 0;
             ticks = 0;
@@ -83,16 +87,19 @@ namespace FolderSyncer
 
         public void Set(string rel, long size, long ticks, string hash)
         {
+            lock (_lock)
+            {
             StateEntry e = new StateEntry();
             e.Size = size;
             e.Ticks = ticks;
             e.Hash = hash == null ? "" : hash;
             _map[rel] = e;
+            }
         }
 
         public void Remove(string rel)
         {
-            _map.Remove(rel);
+            lock (_lock) { _map.Remove(rel); }
         }
 
         public IEnumerable<string> Keys { get { return _map.Keys; } }
@@ -247,80 +254,51 @@ namespace FolderSyncer
                 // 2) 上传新增 / 变更 / 服务器缺失
                 List<string> rels = new List<string>(localFiles.Keys);
                 rels.Sort(StringComparer.OrdinalIgnoreCase);
-                foreach (string rel in rels)
+                object resLock = new object();
+                bool parallel = !dryRun && _cfg.General.Parallel > 1 && rels.Count > 1;
+                if (!parallel)
                 {
-                    LocalItem it = localFiles[rel];
-                    RemoteEntry re;
-                    remote.TryGetValue(rel, out re);
-                    long remoteSize = -1;
-                    if (re != null)
+                    foreach (string rel in rels)
+                        UploadOne(ftp, job, res, remote, state, manifest, journal, redo, remoteRoot, resLock, localFiles[rel], dryRun);
+                }
+                else
+                {
+                    int workers = Math.Min(_cfg.General.Parallel, rels.Count);
+                    Log.Info("[job:" + job.Name + "] 并发上传：" + workers + " 个文件同时进行");
+                    int next = -1;
+                    List<Thread> threads = new List<Thread>();
+                    Exception workerError = null;
+                    for (int w = 0; w < workers; w++)
                     {
-                        remoteSize = re.Size >= 0 ? re.Size : (dryRun ? -2 : ftp.Size(Util.CombineRemote(remoteRoot, rel)));
-                    }
-
-                    long stSize, stTicks;
-                    string stHash;
-                    bool known = state.TryGet(rel, out stSize, out stTicks, out stHash);
-                    bool unchangedLocal = known && stSize == it.Size && stTicks == it.Ticks;
-                    bool remoteOk = re != null && remoteSize == it.Size;
-                    bool mustRedo = job.VerifyHash && redo.Contains(rel);
-
-                    if (!mustRedo && unchangedLocal && remoteOk)
-                    {
-                        res.Skipped++;
-                        continue;
-                    }
-
-                    // 服务器上已经没有这个文件，但保存端已经把它拉回本地归档过了 -> 不用重传
-                    if (!mustRedo && unchangedLocal && re == null && manifest.Contains(rel))
-                    {
-                        res.Skipped++;
-                        res.Archived++;
-                        Log.Debug("[job:" + job.Name + "] 已归档，跳过 " + rel);
-                        continue;
-                    }
-
-                    if (dryRun)
-                    {
-                        res.Uploaded++;
-                        res.Bytes += it.Size;
-                        Log.Info("[job:" + job.Name + "] 演练-上传 " + rel + "（" + Util.FormatBytes(it.Size) + (re == null ? "，服务器缺失" : "，内容有变化") + "）");
-                        state.Set(rel, it.Size, it.Ticks, "");
-                        continue;
-                    }
-
-                    string abs = Util.CombineRemote(remoteRoot, rel);
-                    string hash;
-                    bool ok = UploadWithRetry(ftp, it, abs, rel, out hash);
-                    if (ok)
-                    {
-                        FileInfo fi = new FileInfo(it.FullPath);
-                        long ticks = fi.LastWriteTimeUtc.Ticks;
-                        if (ticks != it.Ticks || fi.Length != it.Size)
+                        Thread th = new Thread(delegate()
                         {
-                            Log.Warn("[job:" + job.Name + "] " + rel + " 在上传过程中被改动，本次不计入基线，下次会重传");
-                            state.Remove(rel);
-                            journal.Remove(rel);
-                        }
-                        else
-                        {
-                            state.Set(rel, it.Size, it.Ticks, hash);
-                            if (job.VerifyHash) journal.Set(rel, it.Size, hash);
-                        }
-                        if (mustRedo)
-                        {
-                            redo.Remove(rel);
-                            res.Reuploaded++;
-                            Log.Info("[job:" + job.Name + "] 已按保存端要求重传并清除标记：" + rel);
-                        }
-                        res.Uploaded++;
-                        res.Bytes += it.Size;
-                        Log.Info("[job:" + job.Name + "] 上传 " + rel + "（" + Util.FormatBytes(it.Size) + "）");
+                            FtpClient wftp = new FtpClient(_cfg.Server);
+                            try
+                            {
+                                wftp.Connect();
+                                wftp.Login();
+                                while (true)
+                                {
+                                    int i = Interlocked.Increment(ref next);
+                                    if (i >= rels.Count) break;
+                                    UploadOne(wftp, job, res, remote, state, manifest, journal, redo, remoteRoot, resLock, localFiles[rels[i]], false);
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                lock (resLock) { workerError = ex; }
+                            }
+                            finally
+                            {
+                                try { wftp.Dispose(); } catch { }
+                            }
+                        });
+                        th.IsBackground = true;
+                        threads.Add(th);
+                        th.Start();
                     }
-                    else
-                    {
-                        res.Errors++;
-                    }
+                    foreach (Thread th in threads) th.Join();
+                    if (workerError != null) Log.Error("[job:" + job.Name + "] 工作线程异常：" + workerError.Message);
                 }
 
                 // 3) 本地已删除 -> 服务器进回收站
@@ -427,6 +405,82 @@ namespace FolderSyncer
             int n = 0;
             foreach (RemoteEntry e in map.Values) if (!e.IsDir) n++;
             return n;
+        }
+
+        /// <summary>上传一个文件（可被多个工作线程并发调用）</summary>
+        private void UploadOne(FtpClient ftp, JobConfig job, SyncResult res, Dictionary<string, RemoteEntry> remote,
+                               StateStore state, Manifest manifest, HashJournal journal, RedoList redo,
+                               string remoteRoot, object resLock, LocalItem it, bool dryRun)
+        {
+            string rel = it.Rel;
+            RemoteEntry re;
+            remote.TryGetValue(rel, out re);
+            long remoteSize = -1;
+            if (re != null)
+            {
+                remoteSize = re.Size >= 0 ? re.Size : (dryRun ? -2 : ftp.Size(Util.CombineRemote(remoteRoot, rel)));
+            }
+
+            long stSize, stTicks;
+            string stHash;
+            bool known = state.TryGet(rel, out stSize, out stTicks, out stHash);
+            bool unchangedLocal = known && stSize == it.Size && stTicks == it.Ticks;
+            bool remoteOk = re != null && remoteSize == it.Size;
+            bool mustRedo = job.VerifyHash && redo.Contains(rel);
+
+            if (!mustRedo && unchangedLocal && remoteOk)
+            {
+                lock (resLock) { res.Skipped++; }
+                return;
+            }
+
+            // 服务器上已经没有这个文件，但保存端已经把它拉回本地归档过了 -> 不用重传
+            if (!mustRedo && unchangedLocal && re == null && manifest.Contains(rel))
+            {
+                lock (resLock) { res.Skipped++; res.Archived++; }
+                Log.Debug("[job:" + job.Name + "] 已归档，跳过 " + rel);
+                return;
+            }
+
+            if (dryRun)
+            {
+                lock (resLock) { res.Uploaded++; res.Bytes += it.Size; }
+                Log.Info("[job:" + job.Name + "] 演练-上传 " + rel + "（" + Util.FormatBytes(it.Size) + (re == null ? "，服务器缺失" : "，内容有变化") + "）");
+                state.Set(rel, it.Size, it.Ticks, "");
+                return;
+            }
+
+            string abs = Util.CombineRemote(remoteRoot, rel);
+            string hash;
+            bool ok = UploadWithRetry(ftp, it, abs, rel, out hash);
+            if (ok)
+            {
+                FileInfo fi = new FileInfo(it.FullPath);
+                long ticks = fi.LastWriteTimeUtc.Ticks;
+                if (ticks != it.Ticks || fi.Length != it.Size)
+                {
+                    Log.Warn("[job:" + job.Name + "] " + rel + " 在上传过程中被改动，本次不计入基线，下次会重传");
+                    state.Remove(rel);
+                    journal.Remove(rel);
+                }
+                else
+                {
+                    state.Set(rel, it.Size, it.Ticks, hash);
+                    if (job.VerifyHash) journal.Set(rel, it.Size, hash);
+                }
+                if (mustRedo)
+                {
+                    redo.Remove(rel);
+                    lock (resLock) { res.Reuploaded++; }
+                    Log.Info("[job:" + job.Name + "] 已按保存端要求重传并清除标记：" + rel);
+                }
+                lock (resLock) { res.Uploaded++; res.Bytes += it.Size; }
+                Log.Info("[job:" + job.Name + "] 上传 " + rel + "（" + Util.FormatBytes(it.Size) + "）");
+            }
+            else
+            {
+                lock (resLock) { res.Errors++; }
+            }
         }
 
         private bool UploadWithRetry(FtpClient ftp, LocalItem it, string absRemote, string rel, out string hash)

@@ -14,6 +14,8 @@ namespace FolderSyncer
         public int MaxRetries = 3;
         public int RetryDelayMs = 2000;
         public bool Verbose = false;
+        /// <summary>同时传输的文件数（每个文件用一条独立连接），1 = 串行</summary>
+        public int Parallel = 3;
     }
 
     internal sealed class ServerConfig
@@ -219,6 +221,7 @@ namespace FolderSyncer
                         case "max_retries": cfg.General.MaxRetries = ParseInt(val, 3); break;
                         case "retry_delay_ms": cfg.General.RetryDelayMs = ParseInt(val, 2000); break;
                         case "verbose": cfg.General.Verbose = ParseBool(val, false); break;
+                case "parallel": cfg.General.Parallel = ParseInt(val, 3); break;
                         default: cfg.Warnings.Add("第 " + lineNo + " 行：[general] 未知键 " + key); break;
                     }
                     break;
@@ -310,6 +313,8 @@ namespace FolderSyncer
             if (Server.TlsImplicit && Server.Port == 21) Server.Port = 990;
             if (General.LogKeepDays <= 0) General.LogKeepDays = 30;
             if (General.MaxRetries < 0) General.MaxRetries = 0;
+            if (General.Parallel < 1) General.Parallel = 1;
+            if (General.Parallel > 8) General.Parallel = 8;
             if (Schedule.Mode != "archive") Schedule.Mode = "sync";
             if (Update.CheckHours < 1) Update.CheckHours = 24;
             if (Update.Asset != "upload" && Update.Asset != "archive") Update.Asset = "auto";
